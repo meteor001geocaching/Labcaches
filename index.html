@@ -1,0 +1,655 @@
+<!-- === START DEEL 1 VAN 5 === -->
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Adventure Lab Caches Kaart</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+        #controls { padding: 8px 10px; background: #2c3e50; color: white; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; z-index: 1000; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+        select, input[type="file"], .ctrl-btn { padding: 6px 8px; font-size: 13px; border-radius: 4px; border: none; background: white; color: #2c3e50; cursor: pointer; font-weight: bold; }
+        input[type="file"] { max-width: 190px; font-weight: normal; }
+        .ctrl-btn:hover { background: #ecf0f1; }
+        .ctrl-btn.active { background: #e67e22; color: white; }
+        .ctrl-btn.export-btn { background: #27ae60; color: white; }
+        .ctrl-btn.export-btn:hover { background: #219150; }
+        label { display: flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; user-select: none; }
+        #counter { font-size: 12px; color: #ecf0f1; width: 100%; margin-top: 2px; }
+        #map { flex: 1; width: 100vw; background: #aad3df; }
+        .custom-marker { width: 22px; height: 22px; background: #e74c3c; border: 2px solid white; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; color: white; font-size: 11px; font-weight: bold; box-sizing: border-box; }
+        .custom-marker.mc { background: #2980b9; }
+        .custom-marker.lab-pill { width: 34px; height: 22px; border-radius: 11px; font-size: 11px; }
+        .custom-marker.stage-pill { width: 32px; height: 24px; border-radius: 12px; font-size: 11px; }
+        .custom-marker.all-answered { background: #27ae60; }
+        .custom-marker:hover { background: #f1c40f !important; color: #2c3e50; transform: scale(1.25); }
+        .tri-marker { width: 34px; height: 28px; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.45)); cursor: pointer; }
+        .tri-marker:hover { transform: scale(1.25); }
+        .tri-marker:hover polygon { fill: #f1c40f !important; }
+        .tri-marker:hover text { fill: #2c3e50 !important; }
+        .leaflet-popup-content { width: 270px !important; font-size: 13px; line-height: 1.4; margin: 10px 12px; }
+        .popup-q { margin-top: 8px; padding: 6px 8px; background: #f4f6f7; border-left: 3px solid #2c3e50; font-style: italic; }
+        .popup-ans { margin-top: 6px; padding: 6px 8px; background: #fef5e7; border-left: 3px solid #e67e22; color: #d35400; font-weight: bold; white-space: pre-line; }
+        .ans-input-box { margin-top: 8px; display: flex; gap: 5px; }
+        .ans-input-box input { flex: 1; padding: 6px; font-size: 13px; border: 1px solid #bdc3c7; border-radius: 4px; }
+        .ans-input-box button { padding: 6px 10px; font-size: 13px; background: #e67e22; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; }
+        .popup-btn { margin-top: 8px; background: #ecf0f1; color: #2c3e50; font-size: 12px; padding: 5px 8px; border: 1px solid #bdc3c7; border-radius: 4px; cursor: pointer; width: 100%; text-align: left; }
+        .popup-btn:hover { background: #dfe6e9; }
+        .popup-long { display: none; margin-top: 8px; max-height: 150px; overflow-y: auto; padding-top: 6px; border-top: 1px solid #eee; font-size: 12px; color: #333; white-space: pre-line; }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <input type="file" id="gpxFile" accept=".gpx,.xml" onchange="handleFileUpload(event)" />
+        <select id="countrySelect" onchange="changeCountry()">
+            <option value="ALL">Alles in GPX</option>
+            <option value="BE" selected>België</option>
+            <option value="NL">Nederland</option>
+            <option value="LU">Luxemburg</option>
+            <option value="DE">Duitsland</option>
+            <option value="FR">Frankrijk</option>
+            <option value="ES">Spanje</option>
+            <option value="DK">Denemarken</option>
+        </select>
+        <select id="mapStyleSelect" onchange="changeMapStyle()">
+            <option value="osm" selected>OpenStreetMap</option>
+            <option value="arcgis_street">ArcGIS Straat</option>
+            <option value="arcgis_sat">ArcGIS Satelliet</option>
+            <option value="opentopo">OpenTopoMap</option>
+        </select>
+        <label>
+            <input type="checkbox" id="singlePointCheck" checked onchange="exitFocusAndRender()" />
+            1 punt/lab
+        </label>
+        <button type="button" id="boxSelectBtn" class="ctrl-btn" onclick="toggleBoxSelectMode()">⬚ Selecteer gebied</button>
+        <button type="button" id="gpsBtn" class="ctrl-btn" onclick="locateUser()">📍 Mijn GPS</button>
+        <button type="button" id="exportBtn" class="ctrl-btn export-btn" onclick="exportUpdatedGpx()" style="display:none;">💾 Exporteer GPX</button>
+        <span id="counter">Kaart laden...</span>
+    </div>
+
+    <div id="map"></div>
+    <script>
+<!-- === EINDE DEEL 1 VAN 5 === -->
+// === START DEEL 2 VAN 5 ===
+        let map, currentLayer, markersLayer, routeLayer, gpsLayer, tileLayers;
+        let allWaypoints = new Array();
+        let focusedLabKeys = null;
+        let boxSelectMode = false;
+        let isBoxSelecting = false;
+        let boxStartLatLng = null;
+        let selectionBox = null;
+        let rawGpxDoc = null;
+        let uploadedFileName = "AdventureLabs_bijgewerkt.gpx";
+        let isTrackingGps = false;
+
+        const labColorPalette = new Array(
+            "#8e44ad", "#e67e22", "#16a085", "#d81b60", "#2980b9",
+            "#c0392b", "#27ae60", "#5d4037", "#00838f", "#6a1b9a"
+        );
+
+        const s = String.fromCharCode(47);
+        const p = String.fromCharCode(46);
+        const proto = "https:" + s + s;
+
+        const countryConfig = {
+            "ALL": { lat: 50.50, lon: 4.47, zoom: 7, bounds: null },
+            "BE": { lat: 50.50, lon: 4.47, zoom: 8, bounds: { minLat: 49.49, maxLat: 51.51, minLon: 2.54, maxLon: 6.41 } },
+            "NL": { lat: 52.13, lon: 5.29, zoom: 8, bounds: { minLat: 50.75, maxLat: 53.56, minLon: 3.35, maxLon: 7.23 } },
+            "LU": { lat: 49.81, lon: 6.13, zoom: 9, bounds: { minLat: 49.44, maxLat: 50.19, minLon: 5.73, maxLon: 6.53 } },
+            "DE": { lat: 51.16, lon: 10.45, zoom: 6, bounds: { minLat: 47.27, maxLat: 55.06, minLon: 5.86, maxLon: 15.04 } },
+            "FR": { lat: 46.60, lon: 2.21, zoom: 6, bounds: { minLat: 41.30, maxLat: 51.12, minLon: -5.14, maxLon: 9.56 } },
+            "ES": { lat: 40.46, lon: -3.75, zoom: 6, bounds: { minLat: 36.00, maxLat: 43.79, minLon: -9.30, maxLon: 4.33 } },
+            "DK": { lat: 56.26, lon: 9.50, zoom: 7, bounds: { minLat: 54.55, maxLat: 57.76, minLon: 8.07, maxLon: 15.20 } }
+        };
+
+        function initLeaflet() {
+            const base = proto + "unpkg" + p + "com" + s + "leaflet@1" + p + "9" + p + "4" + s + "dist" + s;
+            const css = document.createElement("link");
+            css.rel = "stylesheet";
+            css.href = base + "leaflet" + p + "css";
+            document.head.appendChild(css);
+
+            const script = document.createElement("script");
+            script.src = base + "leaflet" + p + "js";
+            script.onload = setupMap;
+            document.head.appendChild(script);
+        }
+
+        function setupMap() {
+            tileLayers = {
+                "osm": L.tileLayer(proto + "tile" + p + "openstreetmap" + p + "de" + s + "{z}" + s + "{x}" + s + "{y}" + p + "png", { maxZoom: 18, attribution: "OpenStreetMap" }),
+                "arcgis_street": L.tileLayer(proto + "server" + p + "arcgisonline" + p + "com" + s + "ArcGIS" + s + "rest" + s + "services" + s + "World_Street_Map" + s + "MapServer" + s + "tile" + s + "{z}" + s + "{y}" + s + "{x}", { maxZoom: 18, attribution: "Esri" }),
+                "arcgis_sat": L.tileLayer(proto + "server" + p + "arcgisonline" + p + "com" + s + "ArcGIS" + s + "rest" + s + "services" + s + "World_Imagery" + s + "MapServer" + s + "tile" + s + "{z}" + s + "{y}" + s + "{x}", { maxZoom: 18, attribution: "Esri" }),
+                "opentopo": L.tileLayer(proto + "a" + p + "tile" + p + "opentopomap" + p + "org" + s + "{z}" + s + "{x}" + s + "{y}" + p + "png", { maxZoom: 17, attribution: "OpenTopoMap" })
+            };
+
+            map = L.map("map", { center: new Array(50.50, 4.47), zoom: 8, layers: new Array(tileLayers.osm), boxZoom: false });
+            currentLayer = tileLayers.osm;
+            routeLayer = L.layerGroup().addTo(map);
+            markersLayer = L.layerGroup().addTo(map);
+            gpsLayer = L.layerGroup().addTo(map);
+
+            function startBoxDraw(latlng) {
+                isBoxSelecting = true;
+                boxStartLatLng = latlng;
+                map.dragging.disable();
+                if (selectionBox) map.removeLayer(selectionBox);
+                selectionBox = L.rectangle(L.latLngBounds(boxStartLatLng, boxStartLatLng), {
+                    color: "#e67e22", weight: 2, fillOpacity: 0.15, dashArray: "5, 5"
+                }).addTo(map);
+            }
+
+            function moveBoxDraw(latlng) {
+                if (isBoxSelecting && selectionBox && boxStartLatLng) {
+                    selectionBox.setBounds(L.latLngBounds(boxStartLatLng, latlng));
+                }
+            }
+
+            function endBoxDraw(latlng) {
+                if (!isBoxSelecting) return;
+                isBoxSelecting = false;
+                map.dragging.enable();
+                const selBounds = L.latLngBounds(boxStartLatLng, latlng);
+                if (selectionBox) {
+                    map.removeLayer(selectionBox);
+                    selectionBox = null;
+                }
+                if (boxSelectMode) {
+                    boxSelectMode = false;
+                    document.getElementById("boxSelectBtn").classList.remove("active");
+                }
+                const matchedKeys = new Set();
+                const countryBounds = countryConfig[document.getElementById("countrySelect").value].bounds;
+                allWaypoints.forEach(wpt => {
+                    if (countryBounds && (wpt.lat < countryBounds.minLat || wpt.lat > countryBounds.maxLat || wpt.lon < countryBounds.minLon || wpt.lon > countryBounds.maxLon)) return;
+                    if (selBounds.contains(new Array(wpt.lat, wpt.lon))) {
+                        matchedKeys.add(wpt.labKey);
+                    }
+                });
+                if (matchedKeys.size > 0) {
+                    focusedLabKeys = matchedKeys;
+                    renderMarkers(null, true);
+                }
+            }
+
+            map.on("mousedown", function(e) {
+                if (e.originalEvent.shiftKey || boxSelectMode) startBoxDraw(e.latlng);
+            });
+            map.on("mousemove", function(e) { moveBoxDraw(e.latlng); });
+            map.on("mouseup", function(e) { endBoxDraw(e.latlng); });
+
+            const mapDiv = document.getElementById("map");
+            mapDiv.addEventListener("touchstart", function(e) {
+                if (boxSelectMode && e.touches.length === 1) {
+                    const touch = e.touches.item(0);
+                    const rect = mapDiv.getBoundingClientRect();
+                    const latlng = map.containerPointToLatLng(L.point(touch.clientX - rect.left, touch.clientY - rect.top));
+                    startBoxDraw(latlng);
+                }
+            }, { passive: true });
+
+            mapDiv.addEventListener("touchmove", function(e) {
+                if (isBoxSelecting && e.touches.length === 1) {
+                    const touch = e.touches.item(0);
+                    const rect = mapDiv.getBoundingClientRect();
+                    const latlng = map.containerPointToLatLng(L.point(touch.clientX - rect.left, touch.clientY - rect.top));
+                    moveBoxDraw(latlng);
+                }
+            }, { passive: true });
+
+            mapDiv.addEventListener("touchend", function(e) {
+                if (isBoxSelecting && e.changedTouches.length > 0) {
+                    const touch = e.changedTouches.item(0);
+                    const rect = mapDiv.getBoundingClientRect();
+                    const latlng = map.containerPointToLatLng(L.point(touch.clientX - rect.left, touch.clientY - rect.top));
+                    endBoxDraw(latlng);
+                }
+            });
+
+            map.on("click", function() {
+                if (focusedLabKeys !== null && !boxSelectMode) {
+                    focusedLabKeys = null;
+                    renderMarkers();
+                }
+            });
+
+            map.on("locationfound", function(e) {
+                gpsLayer.clearLayers();
+                L.circle(e.latlng, { radius: e.accuracy / 2, color: "#2980b9", fillColor: "#3498db", fillOpacity: 0.2, weight: 1 }).addTo(gpsLayer);
+                L.circleMarker(e.latlng, { radius: 8, color: "white", weight: 2, fillColor: "#2980b9", fillOpacity: 1 }).addTo(gpsLayer);
+            });
+
+            map.on("locationerror", function(e) {
+                stopGpsTracking();
+                alert("Kan GPS-locatie niet ophalen (" + e.message + "). Open de pagina via een https://-link en zet je locatievoorzieningen aan.");
+            });
+
+            document.getElementById("counter").innerText = "Kaart gereed - Upload GPX";
+        }
+// === EINDE DEEL 2 VAN 5 ===
+
+// === START DEEL 3 VAN 5 ===
+        function toggleBoxSelectMode() {
+            boxSelectMode = !boxSelectMode;
+            const btn = document.getElementById("boxSelectBtn");
+            if (boxSelectMode) {
+                btn.classList.add("active");
+                document.getElementById("counter").innerText = "Sleep een rechthoek over de kaart...";
+            } else {
+                btn.classList.remove("active");
+                renderMarkers();
+            }
+        }
+
+        function stopGpsTracking() {
+            if (map) map.stopLocate();
+            if (gpsLayer) gpsLayer.clearLayers();
+            isTrackingGps = false;
+            const btn = document.getElementById("gpsBtn");
+            if (btn) {
+                btn.classList.remove("active");
+                btn.innerText = "📍 Mijn GPS";
+            }
+        }
+
+        function locateUser() {
+            if (!map) return;
+            if (isTrackingGps) {
+                stopGpsTracking();
+                return;
+            }
+            isTrackingGps = true;
+            const btn = document.getElementById("gpsBtn");
+            btn.classList.add("active");
+            btn.innerText = "📍 GPS actief";
+            map.locate({ watch: true, setView: true, maxZoom: 16, enableHighAccuracy: true });
+        }
+
+        function changeMapStyle() {
+            if (!map) return;
+            const style = document.getElementById("mapStyleSelect").value;
+            map.removeLayer(currentLayer);
+            currentLayer = tileLayers[style];
+            currentLayer.addTo(map);
+        }
+
+        function changeCountry() {
+            if (!map) return;
+            focusedLabKeys = null;
+            const c = countryConfig[document.getElementById("countrySelect").value];
+            map.setView(new Array(c.lat, c.lon), c.zoom);
+            renderMarkers();
+        }
+
+        function exitFocusAndRender() {
+            focusedLabKeys = null;
+            renderMarkers();
+        }
+
+        function toggleLongDesc(btn) {
+            const box = btn.nextElementSibling;
+            const isOpen = box.style.display === 'block';
+            box.style.display = isOpen ? 'none' : 'block';
+            btn.innerText = isOpen ? '▼ Toon omschrijving' : '▲ Verberg omschrijving';
+        }
+
+        function saveWaypointAnswer(wptTitle) {
+            const inputEl = document.getElementById("ans-input");
+            if (!inputEl) return;
+            const val = inputEl.value.trim();
+            const wpt = allWaypoints.find(item => item.title === wptTitle);
+            if (!wpt) return;
+
+            const formatted = val ? (val.toLowerCase().startsWith("antwoord:") ? val : "Antwoord: " + val) : "";
+            wpt.logAnswer = formatted;
+            wpt.isModified = true;
+
+            try {
+                const savedMap = JSON.parse(localStorage.getItem("advLabAnswers") || "{}");
+                if (formatted) {
+                    savedMap[wptTitle] = formatted;
+                } else {
+                    delete savedMap[wptTitle];
+                }
+                localStorage.setItem("advLabAnswers", JSON.stringify(savedMap));
+            } catch (err) {}
+
+            renderMarkers(wptTitle, false);
+        }
+
+        function createPopupHtml(wpt) {
+            const qType = wpt.isMultipleChoice ? "<br><span style='color:#2980b9;font-weight:bold;'>Type: Meerkeuze</span>" : "";
+            let html = "<strong>" + wpt.title + "</strong><br>" + wpt.desc + qType;
+            if (wpt.question) {
+                html += `<div class="popup-q"><strong>Vraag:</strong> ${wpt.question}</div>`;
+            }
+            if (wpt.logAnswer) {
+                html += `<div class="popup-ans">${wpt.logAnswer}</div>`;
+            }
+            const rawVal = wpt.logAnswer ? wpt.logAnswer.replace(/^Antwoord:\s*/i, "") : "";
+            const safeTitle = wpt.title.replace(/'/g, "\\'");
+            html += `<div class="ans-input-box"><input type="text" id="ans-input" placeholder="Typ antwoord..." value="${rawVal.replace(/"/g, '&quot;')}" /><button type="button" onclick="saveWaypointAnswer('${safeTitle}')">Opslaan</button></div>`;
+
+            if (wpt.wptDesc) {
+                html += `<button class="popup-btn" onclick="toggleLongDesc(this)">▼ Toon omschrijving</button><div class="popup-long">${wpt.wptDesc}</div>`;
+            }
+            return html;
+        }
+// === EINDE DEEL 3 VAN 5 ===
+
+// === START DEEL 4 VAN 5 ===
+        function renderMarkers(openTitle, shouldZoom) {
+            if (!markersLayer || !routeLayer) return;
+            markersLayer.clearLayers();
+            routeLayer.clearLayers();
+
+            const bounds = countryConfig[document.getElementById("countrySelect").value].bounds;
+            const onlySingle = document.getElementById("singlePointCheck").checked;
+            const isFocused = focusedLabKeys !== null;
+            const seenLabs = new Set();
+            const mcCounts = {};
+            const ansCounts = {};
+            const totalCounts = {};
+
+            allWaypoints.forEach(wpt => {
+                if (!mcCounts[wpt.labKey]) mcCounts[wpt.labKey] = 0;
+                if (!ansCounts[wpt.labKey]) ansCounts[wpt.labKey] = 0;
+                if (!totalCounts[wpt.labKey]) totalCounts[wpt.labKey] = 0;
+                totalCounts[wpt.labKey]++;
+                if (wpt.isMultipleChoice) mcCounts[wpt.labKey]++;
+                if (wpt.logAnswer) ansCounts[wpt.labKey]++;
+            });
+
+            let filtered = allWaypoints.filter(wpt => {
+                if (isFocused) return focusedLabKeys.has(wpt.labKey);
+                if (bounds && (wpt.lat < bounds.minLat || wpt.lat > bounds.maxLat || wpt.lon < bounds.minLon || wpt.lon > bounds.maxLon)) return false;
+                if (onlySingle) {
+                    if (seenLabs.has(wpt.labKey)) return false;
+                    seenLabs.add(wpt.labKey);
+                }
+                return true;
+            });
+
+            const labColors = {};
+            if (isFocused && filtered.length > 0) {
+                const orderedKeys = Array.from(focusedLabKeys);
+                const isMultiLabFocus = orderedKeys.length > 1;
+                const allCoords = new Array();
+
+                orderedKeys.forEach((key, idx) => {
+                    const color = isMultiLabFocus ? labColorPalette.at(idx % labColorPalette.length) : "#e67e22";
+                    labColors[key] = color;
+
+                    const labWpts = filtered.filter(wpt => wpt.labKey === key).sort((a, b) => a.stageNum - b.stageNum);
+                    const coords = new Array();
+                    labWpts.forEach(wpt => {
+                        const pt = new Array(wpt.lat, wpt.lon);
+                        coords.push(pt);
+                        allCoords.push(pt);
+                    });
+
+                    const isLinear = labWpts.some(wpt => wpt.isLinear);
+                    if (isLinear && coords.length > 1) {
+                        L.polyline(coords, { color: color, weight: 4, opacity: 0.85, dashArray: "8, 6" }).addTo(routeLayer);
+                    }
+                });
+
+                if (shouldZoom && map && allCoords.length > 0) {
+                    map.fitBounds(L.latLngBounds(allCoords), { padding: new Array(60, 60), maxZoom: 16 });
+                }
+            }
+
+            const isMultiLabFocus = isFocused && focusedLabKeys.size > 1;
+
+            filtered.forEach(wpt => {
+                const count = mcCounts[wpt.labKey] || 0;
+                const aCount = ansCounts[wpt.labKey] || 0;
+                const tCount = totalCounts[wpt.labKey] || 0;
+                const showAsOverviewPill = onlySingle && !isFocused;
+
+                let htmlStr = '';
+                let w = 22;
+                let h = 22;
+                let anchorY = 11;
+
+                if (showAsOverviewPill) {
+                    let cls = 'custom-marker lab-pill';
+                    const label = aCount + '/' + tCount;
+                    w = 34;
+                    h = 22;
+                    anchorY = 11;
+                    if (aCount > 0 && aCount === tCount) {
+                        cls += ' all-answered';
+                    } else if (count > 0) {
+                        cls += ' mc';
+                    }
+                    htmlStr = `<div class="${cls}">${label}</div>`;
+                } else if (isFocused && wpt.isMultipleChoice) {
+                    const label = wpt.stageNum + (wpt.logAnswer ? '✓' : '');
+                    const fill = (isMultiLabFocus && labColors[wpt.labKey]) ? labColors[wpt.labKey] : "#2980b9";
+                    w = 34;
+                    h = 28;
+                    anchorY = 18;
+                    htmlStr = `<div class="tri-marker"><svg width="34" height="28" viewBox="0 0 34 28"><polygon points="17,2 32,26 2,26" fill="${fill}" stroke="white" stroke-width="2" stroke-linejoin="round"/><text x="17" y="21" text-anchor="middle" fill="white" font-size="11" font-weight="bold" font-family="Arial, sans-serif">${label}</text></svg></div>`;
+                } else if (isFocused) {
+                    const cls = 'custom-marker stage-pill';
+                    const label = wpt.stageNum + (wpt.logAnswer ? '✓' : '');
+                    const inlineStyle = (isMultiLabFocus && labColors[wpt.labKey]) ? `style="background:${labColors[wpt.labKey]};"` : '';
+                    w = 32;
+                    h = 24;
+                    anchorY = 12;
+                    htmlStr = `<div class="${cls}" ${inlineStyle}>${label}</div>`;
+                } else {
+                    let cls = 'custom-marker';
+                    if (wpt.isMultipleChoice) cls += ' mc';
+                    const label = wpt.logAnswer ? '✓' : '';
+                    htmlStr = `<div class="${cls}">${label}</div>`;
+                }
+
+                const icon = L.divIcon({
+                    className: '',
+                    html: htmlStr,
+                    iconSize: new Array(w, h),
+                    iconAnchor: new Array(w / 2, anchorY)
+                });
+
+                const marker = L.marker(new Array(wpt.lat, wpt.lon), { icon: icon })
+                    .bindPopup(createPopupHtml(wpt))
+                    .addTo(markersLayer);
+
+                marker.on("click", function(e) {
+                    L.DomEvent.stopPropagation(e);
+                    if (!isFocused) {
+                        focusedLabKeys = new Set();
+                        focusedLabKeys.add(wpt.labKey);
+                        renderMarkers(wpt.title, onlySingle);
+                    }
+                });
+
+                if (openTitle && wpt.title === openTitle) {
+                    marker.openPopup();
+                }
+            });
+
+            if (allWaypoints.length > 0) {
+                if (isFocused) {
+                    if (focusedLabKeys.size === 1) {
+                        const singleKey = Array.from(focusedLabKeys).at(0);
+                        const typeTxt = filtered.some(wpt => wpt.isLinear) ? "Lineair" : "Vrije keuze";
+                        document.getElementById("counter").innerText = "Focus: " + singleKey + " (" + typeTxt + ") - Tik op lege kaart voor overzicht";
+                    } else {
+                        document.getElementById("counter").innerText = "Selectie: " + focusedLabKeys.size + " labs (" + filtered.length + " stages) - Tik op lege kaart voor overzicht";
+                    }
+                } else {
+                    document.getElementById("counter").innerText = "Getoond: " + filtered.length + " van " + allWaypoints.length;
+                }
+            }
+        }
+// === EINDE DEEL 4 VAN 5 ===
+// === START DEEL 5 VAN 5 ===
+        function parseLongDescription(rawHtml) {
+            const div = document.createElement('div');
+            div.innerHTML = rawHtml;
+            const h3 = div.querySelector('h3');
+            const labTitle = h3 ? h3.textContent.trim() : "";
+            const isMultipleChoice = /Kind of question:\s*multiple/i.test(div.textContent);
+            const isLinear = /\blinear\b/i.test(div.textContent);
+            let question = "", wptDesc = "", labDesc = "";
+
+            div.querySelectorAll('p').forEach(p => {
+                const txt = p.textContent.trim();
+                if (txt.startsWith('Question:')) {
+                    question = txt.replace(/^Question:\s*/i, '').trim();
+                }
+            });
+
+            div.querySelectorAll('h5').forEach(h5 => {
+                const heading = h5.textContent.trim();
+                let next = h5.nextElementSibling;
+                let parts = new Array();
+                while (next && next.tagName !== 'HR' && next.tagName !== 'H5') {
+                    const t = next.textContent.trim();
+                    if (t) parts.push(t);
+                    next = next.nextElementSibling;
+                }
+                if (heading === 'Waypoint Description') wptDesc = parts.join('\n\n');
+                if (heading === 'Adventure Lab Description') labDesc = parts.join('\n\n');
+            });
+
+            return { labTitle, isMultipleChoice, isLinear, question, wptDesc, labDesc };
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files.item(0);
+            if (!file) return;
+            uploadedFileName = file.name.replace(/\.gpx$/i, "") + "_bijgewerkt.gpx";
+            const reader = new FileReader();
+            reader.onload = e => {
+                rawGpxDoc = new DOMParser().parseFromString(e.target.result, "text/xml");
+                let pts = rawGpxDoc.getElementsByTagName("wpt");
+                if (pts.length === 0) pts = rawGpxDoc.getElementsByTagName("rtept");
+                if (pts.length === 0) pts = rawGpxDoc.getElementsByTagName("trkpt");
+                allWaypoints = new Array();
+                focusedLabKeys = null;
+
+                let savedMap = {};
+                try {
+                    savedMap = JSON.parse(localStorage.getItem("advLabAnswers") || "{}");
+                } catch (err) {}
+
+                for (let i = 0; i < pts.length; i++) {
+                    const pt = pts.item(i);
+                    const lat = parseFloat(pt.getAttribute("lat")), lon = parseFloat(pt.getAttribute("lon"));
+                    const n = pt.getElementsByTagName("name").item(0), d = pt.getElementsByTagName("desc").item(0);
+                    if (!isNaN(lat) && !isNaN(lon)) {
+                        const title = n ? n.textContent.trim() : "Cache " + (i + 1);
+                        const desc = d ? d.textContent.trim() : "";
+                        const labKey = title.includes("-") ? title.split("-").at(0) : title;
+                        const stageStr = title.includes("-") ? title.split("-").at(1) : "";
+                        const stageNum = parseInt(stageStr, 10) || (i + 1);
+                        let parsed = { labTitle: desc.includes(":") ? desc.split(":").at(0).trim() : desc, isMultipleChoice: false, isLinear: false, question: "", wptDesc: "", labDesc: "" };
+
+                        const longDesc = pt.getElementsByTagName("groundspeak:long_description").item(0) || pt.getElementsByTagName("long_description").item(0);
+                        if (longDesc && longDesc.textContent) {
+                            const res = parseLongDescription(longDesc.textContent);
+                            if (res.labTitle) parsed.labTitle = res.labTitle;
+                            parsed.isMultipleChoice = res.isMultipleChoice;
+                            parsed.isLinear = res.isLinear;
+                            parsed.question = res.question;
+                            parsed.wptDesc = res.wptDesc;
+                            parsed.labDesc = res.labDesc;
+                        }
+
+                        const logTags = pt.getElementsByTagName("groundspeak:text").length > 0 ? pt.getElementsByTagName("groundspeak:text") : pt.getElementsByTagName("text");
+                        let logParts = new Array();
+                        for (let j = 0; j < logTags.length; j++) {
+                            const lt = logTags.item(j).textContent.trim();
+                            if (lt) logParts.push(lt);
+                        }
+                        let logAnswer = logParts.join("\n");
+                        let isModified = false;
+                        if (savedMap[title]) {
+                            logAnswer = savedMap[title];
+                            isModified = true;
+                        }
+
+                        allWaypoints.push({ title, desc, labKey, stageNum, ...parsed, logAnswer, isModified, lat, lon });
+                    }
+                }
+                if (allWaypoints.length > 0) {
+                    document.getElementById("exportBtn").style.display = "inline-block";
+                    if (document.getElementById("countrySelect").value === "ALL" && map) {
+                        const first = allWaypoints.at(0);
+                        map.setView(new Array(first.lat, first.lon), 12);
+                    }
+                }
+                renderMarkers();
+            };
+            reader.readAsText(file);
+        }
+
+        function exportUpdatedGpx() {
+            if (!rawGpxDoc) return;
+            const pts = rawGpxDoc.getElementsByTagName("wpt");
+            const gsNs = "http:" + s + s + "www" + p + "groundspeak" + p + "com" + s + "cache" + s + "1" + s + "0" + s + "1";
+
+            for (let i = 0; i < pts.length; i++) {
+                const pt = pts.item(i);
+                const n = pt.getElementsByTagName("name").item(0);
+                if (!n) continue;
+                const title = n.textContent.trim();
+                const wpt = allWaypoints.find(item => item.title === title);
+                if (!wpt || !wpt.isModified) continue;
+
+                const cacheEl = pt.getElementsByTagName("groundspeak:cache").item(0);
+                if (cacheEl) {
+                    let logsEl = cacheEl.getElementsByTagName("groundspeak:logs").item(0);
+                    if (!logsEl) {
+                        logsEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:logs");
+                        cacheEl.appendChild(logsEl);
+                    }
+                    let textEl = logsEl.getElementsByTagName("groundspeak:text").item(0);
+                    if (!textEl) {
+                        const logEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:log");
+                        logEl.setAttribute("id", "-2");
+                        const dateEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:date");
+                        dateEl.textContent = new Date().toISOString().split("T").at(0) + "T08:00:00";
+                        const typeEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:type");
+                        typeEl.textContent = "Write note";
+                        const finderEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:finder");
+                        finderEl.setAttribute("id", "0");
+                        finderEl.textContent = "GSAK";
+                        textEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:text");
+                        textEl.setAttribute("encoded", "False");
+
+                        logEl.appendChild(dateEl);
+                        logEl.appendChild(typeEl);
+                        logEl.appendChild(finderEl);
+                        logEl.appendChild(textEl);
+                        logsEl.appendChild(logEl);
+                    }
+                    textEl.textContent = wpt.logAnswer;
+                }
+            }
+
+            const xmlStr = new XMLSerializer().serializeToString(rawGpxDoc);
+            const blob = new Blob(new Array(xmlStr), { type: "application/gpx+xml" });
+            const file = new File(new Array(blob), uploadedFileName, { type: "application/gpx+xml" });
+
+            if (navigator.canShare && navigator.canShare({ files: new Array(file) })) {
+                navigator.share({ files: new Array(file), title: uploadedFileName }).catch(() => {});
+            } else {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = uploadedFileName;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+        }
+
+        initLeaflet();
+    </script>
+</body>
+</html>
+<!-- === EINDE DEEL 5 VAN 5 === -->
