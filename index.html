@@ -487,169 +487,177 @@
         }
 // === EINDE DEEL 4 VAN 5 ===
 // === START DEEL 5 VAN 5 ===
-        function parseLongDescription(rawHtml) {
-            const div = document.createElement('div');
-            div.innerHTML = rawHtml;
-            const h3 = div.querySelector('h3');
-            const labTitle = h3 ? h3.textContent.trim() : "";
-            const isMultipleChoice = /Kind of question:\s*multiple/i.test(div.textContent);
-            const isLinear = /\blinear\b/i.test(div.textContent);
-            let question = "", wptDesc = "", labDesc = "";
+function parseLongDescription(rawHtml) {
+  const div = document.createElement('div');
+  div.innerHTML = rawHtml;
+  const h3 = div.querySelector('h3');
+  const labTitle = h3 ? h3.textContent.trim() : "";
+  const isMultipleChoice = /Kind of question:\s*multiple/i.test(div.textContent);
+  const isLinear = /\blinear\b/i.test(div.textContent);
+  let question = "", wptDesc = "", labDesc = "";
 
-            div.querySelectorAll('p').forEach(p => {
-                const txt = p.textContent.trim();
-                if (txt.startsWith('Question:')) {
-                    question = txt.replace(/^Question:\s*/i, '').trim();
-                }
-            });
+  div.querySelectorAll('p').forEach(p => {
+    const txt = p.textContent.trim();
+    if (txt.startsWith('Question:')) {
+      question = txt.replace(/^Question:\s*/i, '').trim();
+    }
+  });
 
-            div.querySelectorAll('h5').forEach(h5 => {
-                const heading = h5.textContent.trim();
-                let next = h5.nextElementSibling;
-                let parts = new Array();
-                while (next && next.tagName !== 'HR' && next.tagName !== 'H5') {
-                    const t = next.textContent.trim();
-                    if (t) parts.push(t);
-                    next = next.nextElementSibling;
-                }
-                if (heading === 'Waypoint Description') wptDesc = parts.join('\n\n');
-                if (heading === 'Adventure Lab Description') labDesc = parts.join('\n\n');
-            });
+  div.querySelectorAll('h5').forEach(h5 => {
+    const heading = h5.textContent.trim();
+    let next = h5.nextElementSibling;
+    let parts = new Array();
+    while (next && next.tagName !== 'HR' && next.tagName !== 'H5') {
+      const t = next.textContent.trim();
+      if (t) parts.push(t);
+      next = next.nextElementSibling;
+    }
+    if (heading === 'Waypoint Description') wptDesc = parts.join('\n\n');
+    if (heading === 'Adventure Lab Description') labDesc = parts.join('\n\n');
+  });
 
-            return { labTitle, isMultipleChoice, isLinear, question, wptDesc, labDesc };
+  return { labTitle, isMultipleChoice, isLinear, question, wptDesc, labDesc };
+}
+
+function handleFileUpload(event) {
+  const file = event.target.files.item(0);
+  if (!file) return;
+  uploadedFileName = file.name.replace(/\.gpx$/i, "") + "_bijgewerkt.gpx";
+  const reader = new FileReader();
+  reader.onload = e => {
+    rawGpxDoc = new DOMParser().parseFromString(e.target.result, "text/xml");
+    let pts = rawGpxDoc.getElementsByTagName("wpt");
+    if (pts.length === 0) pts = rawGpxDoc.getElementsByTagName("rtept");
+    if (pts.length === 0) pts = rawGpxDoc.getElementsByTagName("trkpt");
+    allWaypoints = new Array();
+    focusedLabKeys = null;
+
+    let savedMap = {};
+    try {
+      savedMap = JSON.parse(localStorage.getItem("advLabAnswers") || "{}");
+    } catch (err) {}
+
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts.item(i);
+      const lat = parseFloat(pt.getAttribute("lat")), lon = parseFloat(pt.getAttribute("lon"));
+      const n = pt.getElementsByTagName("name").item(0), d = pt.getElementsByTagName("desc").item(0);
+      if (!isNaN(lat) && !isNaN(lon)) {
+        const title = n ? n.textContent.trim() : "Cache " + (i + 1);
+        const desc = d ? d.textContent.trim() : "";
+        const labKey = title.includes("-") ? title.split("-").at(0) : title;
+        const stageStr = title.includes("-") ? title.split("-").at(1) : "";
+        const stageNum = parseInt(stageStr, 10) || (i + 1);
+        let parsed = { labTitle: desc.includes(":") ? desc.split(":").at(0).trim() : desc, isMultipleChoice: false, isLinear: false, question: "", wptDesc: "", labDesc: "" };
+
+        const longDesc = pt.getElementsByTagName("groundspeak:long_description").item(0) || pt.getElementsByTagName("long_description").item(0);
+        if (longDesc && longDesc.textContent) {
+          const res = parseLongDescription(longDesc.textContent);
+          if (res.labTitle) parsed.labTitle = res.labTitle;
+          parsed.isMultipleChoice = res.isMultipleChoice;
+          parsed.isLinear = res.isLinear;
+          parsed.question = res.question;
+          parsed.wptDesc = res.wptDesc;
+          parsed.labDesc = res.labDesc;
         }
 
-        function handleFileUpload(event) {
-            const file = event.target.files.item(0);
-            if (!file) return;
-            uploadedFileName = file.name.replace(/\.gpx$/i, "") + "_bijgewerkt.gpx";
-            const reader = new FileReader();
-            reader.onload = e => {
-                rawGpxDoc = new DOMParser().parseFromString(e.target.result, "text/xml");
-                let pts = rawGpxDoc.getElementsByTagName("wpt");
-                if (pts.length === 0) pts = rawGpxDoc.getElementsByTagName("rtept");
-                if (pts.length === 0) pts = rawGpxDoc.getElementsByTagName("trkpt");
-                allWaypoints = new Array();
-                focusedLabKeys = null;
-
-                let savedMap = {};
-                try {
-                    savedMap = JSON.parse(localStorage.getItem("advLabAnswers") || "{}");
-                } catch (err) {}
-
-                for (let i = 0; i < pts.length; i++) {
-                    const pt = pts.item(i);
-                    const lat = parseFloat(pt.getAttribute("lat")), lon = parseFloat(pt.getAttribute("lon"));
-                    const n = pt.getElementsByTagName("name").item(0), d = pt.getElementsByTagName("desc").item(0);
-                    if (!isNaN(lat) && !isNaN(lon)) {
-                        const title = n ? n.textContent.trim() : "Cache " + (i + 1);
-                        const desc = d ? d.textContent.trim() : "";
-                        const labKey = title.includes("-") ? title.split("-").at(0) : title;
-                        const stageStr = title.includes("-") ? title.split("-").at(1) : "";
-                        const stageNum = parseInt(stageStr, 10) || (i + 1);
-                        let parsed = { labTitle: desc.includes(":") ? desc.split(":").at(0).trim() : desc, isMultipleChoice: false, isLinear: false, question: "", wptDesc: "", labDesc: "" };
-
-                        const longDesc = pt.getElementsByTagName("groundspeak:long_description").item(0) || pt.getElementsByTagName("long_description").item(0);
-                        if (longDesc && longDesc.textContent) {
-                            const res = parseLongDescription(longDesc.textContent);
-                            if (res.labTitle) parsed.labTitle = res.labTitle;
-                            parsed.isMultipleChoice = res.isMultipleChoice;
-                            parsed.isLinear = res.isLinear;
-                            parsed.question = res.question;
-                            parsed.wptDesc = res.wptDesc;
-                            parsed.labDesc = res.labDesc;
-                        }
-
-                        const logTags = pt.getElementsByTagName("groundspeak:text").length > 0 ? pt.getElementsByTagName("groundspeak:text") : pt.getElementsByTagName("text");
-                        let logParts = new Array();
-                        for (let j = 0; j < logTags.length; j++) {
-                            const lt = logTags.item(j).textContent.trim();
-                            if (lt) logParts.push(lt);
-                        }
-                        let logAnswer = logParts.join("\n");
-                        let isModified = false;
-                        if (savedMap[title]) {
-                            logAnswer = savedMap[title];
-                            isModified = true;
-                        }
-
-                        allWaypoints.push({ title, desc, labKey, stageNum, ...parsed, logAnswer, isModified, lat, lon });
-                    }
-                }
-                if (allWaypoints.length > 0) {
-                    document.getElementById("exportBtn").style.display = "inline-block";
-                    if (document.getElementById("countrySelect").value === "ALL" && map) {
-                        const first = allWaypoints.at(0);
-                        map.setView(new Array(first.lat, first.lon), 12);
-                    }
-                }
-                renderMarkers();
-            };
-            reader.readAsText(file);
+        const logTags = pt.getElementsByTagName("groundspeak:text").length > 0 ? pt.getElementsByTagName("groundspeak:text") : pt.getElementsByTagName("text");
+        let logParts = new Array();
+        for (let j = 0; j < logTags.length; j++) {
+          const lt = logTags.item(j).textContent.trim();
+          if (lt) logParts.push(lt);
+        }
+        let logAnswer = logParts.join("\n");
+        let isModified = false;
+        if (savedMap[title]) {
+          logAnswer = savedMap[title];
+          isModified = true;
         }
 
-        function exportUpdatedGpx() {
-            if (!rawGpxDoc) return;
-            const pts = rawGpxDoc.getElementsByTagName("wpt");
-            const gsNs = "http:" + s + s + "www" + p + "groundspeak" + p + "com" + s + "cache" + s + "1" + s + "0" + s + "1";
+        allWaypoints.push({ title, desc, labKey, stageNum, ...parsed, logAnswer, isModified, lat, lon });
+      }
+    }
+    if (allWaypoints.length > 0) {
+      document.getElementById("exportBtn").style.display = "inline-block";
+      if (document.getElementById("countrySelect").value === "ALL" && map) {
+        const first = allWaypoints.at(0);
+        map.setView(new Array(first.lat, first.lon), 12);
+      }
+    }
+    renderMarkers();
+  };
+  reader.readAsText(file);
+}
 
-            for (let i = 0; i < pts.length; i++) {
-                const pt = pts.item(i);
-                const n = pt.getElementsByTagName("name").item(0);
-                if (!n) continue;
-                const title = n.textContent.trim();
-                const wpt = allWaypoints.find(item => item.title === title);
-                if (!wpt || !wpt.isModified) continue;
+function exportUpdatedGpx() {
+  if (!rawGpxDoc) return;
+  const pts = rawGpxDoc.getElementsByTagName("wpt");
+  const gsNs = "http:" + s + s + "www" + p + "groundspeak" + p + "com" + s + "cache" + s + "1" + s + "0" + s + "1";
 
-                const cacheEl = pt.getElementsByTagName("groundspeak:cache").item(0);
-                if (cacheEl) {
-                    let logsEl = cacheEl.getElementsByTagName("groundspeak:logs").item(0);
-                    if (!logsEl) {
-                        logsEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:logs");
-                        cacheEl.appendChild(logsEl);
-                    }
-                    let textEl = logsEl.getElementsByTagName("groundspeak:text").item(0);
-                    if (!textEl) {
-                        const logEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:log");
-                        logEl.setAttribute("id", "-2");
-                        const dateEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:date");
-                        dateEl.textContent = new Date().toISOString().split("T").at(0) + "T08:00:00";
-                        const typeEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:type");
-                        typeEl.textContent = "Write note";
-                        const finderEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:finder");
-                        finderEl.setAttribute("id", "0");
-                        finderEl.textContent = "GSAK";
-                        textEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:text");
-                        textEl.setAttribute("encoded", "False");
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts.item(i);
+    const n = pt.getElementsByTagName("name").item(0);
+    if (!n) continue;
+    const title = n.textContent.trim();
+    const wpt = allWaypoints.find(item => item.title === title);
+    if (!wpt || !wpt.isModified) continue;
 
-                        logEl.appendChild(dateEl);
-                        logEl.appendChild(typeEl);
-                        logEl.appendChild(finderEl);
-                        logEl.appendChild(textEl);
-                        logsEl.appendChild(logEl);
-                    }
-                    textEl.textContent = wpt.logAnswer;
-                }
-            }
+    const cacheEl = pt.getElementsByTagName("groundspeak:cache").item(0);
+    if (cacheEl) {
+      let logsEl = cacheEl.getElementsByTagName("groundspeak:logs").item(0);
+      if (!logsEl) {
+        logsEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:logs");
+        cacheEl.appendChild(logsEl);
+      }
+      let textEl = logsEl.getElementsByTagName("groundspeak:text").item(0);
+      if (!textEl) {
+        const logEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:log");
+        logEl.setAttribute("id", "-2");
+        const dateEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:date");
+        dateEl.textContent = new Date().toISOString().split("T").at(0) + "T08:00:00";
+        const typeEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:type");
+        typeEl.textContent = "Write note";
+        const finderEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:finder");
+        finderEl.setAttribute("id", "0");
+        finderEl.textContent = "GSAK";
+        textEl = rawGpxDoc.createElementNS(gsNs, "groundspeak:text");
+        textEl.setAttribute("encoded", "False");
 
-            const xmlStr = new XMLSerializer().serializeToString(rawGpxDoc);
-            const blob = new Blob(new Array(xmlStr), { type: "application/gpx+xml" });
-            const file = new File(new Array(blob), uploadedFileName, { type: "application/gpx+xml" });
+        logEl.appendChild(dateEl);
+        logEl.appendChild(typeEl);
+        logEl.appendChild(finderEl);
+        logEl.appendChild(textEl);
+        logsEl.appendChild(logEl);
+      }
+      textEl.textContent = wpt.logAnswer;
+    }
+  }
 
-            if (navigator.canShare && navigator.canShare({ files: new Array(file) })) {
-                navigator.share({ files: new Array(file), title: uploadedFileName }).catch(() => {});
-            } else {
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = uploadedFileName;
-                a.click();
-                URL.revokeObjectURL(url);
-            }
-        }
+  const xmlStr = new XMLSerializer().serializeToString(rawGpxDoc);
+  const blob = new Blob([xmlStr], { type: "application/octet-stream" });
+  const file = new File([blob], uploadedFileName, { type: "application/octet-stream" });
 
-        initLeaflet();
-    </script>
+  function fallbackDownload() {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = uploadedFileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: uploadedFileName }).catch(() => {
+      fallbackDownload();
+    });
+  } else {
+    fallbackDownload();
+  }
+}
+
+initLeaflet();
+</script>
 </body>
 </html>
 <!-- === EINDE DEEL 5 VAN 5 === -->
